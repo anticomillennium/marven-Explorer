@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14181c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icona-192.png">
+<link rel="icon" href="icona-192.png">
+<title>MarVen Navigatore</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  :root { --bg:#14181c; --pan:rgba(20,24,28,.92); --txt:#f2f4f5; --dim:#9aa4ab; --acc:#f0a020; --ok:#2fa58c; --ko:#e03a2a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #map { position:fixed; inset:0; background:#20262b; }
+  .leaflet-control-attribution { font-size:9px; }
+  .leaflet-bottom { bottom:calc(env(safe-area-inset-bottom) + 66px); }
+  [hidden] { display:none !important; }
+
+  /* Pannello in alto: i tre numeri grandi */
+  #cruscotto { position:fixed; left:0; right:0; top:0; z-index:1000; display:grid; grid-template-columns:repeat(3,1fr);
+    gap:6px; padding:calc(env(safe-area-inset-top) + 6px) 6px 6px; pointer-events:none; }
+  .box { background:var(--pan); border-radius:12px; padding:6px 8px 7px; text-align:center; min-width:0;
+    box-shadow:0 2px 8px rgba(0,0,0,.4); border-top:4px solid #555; }
+  .box .et { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .box .val { font-size:clamp(24px,8.5vw,40px); font-weight:800; line-height:1.05; font-variant-numeric:tabular-nums; }
+  .box .val small { font-size:.45em; font-weight:600; color:var(--dim); margin-left:2px; }
+  .box .sub { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #bFuel { border-top-color:#3fa9d6; } #bImp { border-top-color:#ec8420; } #bArr { border-top-color:var(--ok); }
+  #bImp.dentro { background:#7a3a08; border-top-color:#ffb060; }
+  #bImp.dentro .sub, #bImp.dentro .et { color:#ffe0bf; }
+
+  /* Allarme fuori traccia */
+  #fuori { position:fixed; left:8px; right:8px; top:calc(env(safe-area-inset-top) + 108px); z-index:1001;
+    background:var(--ko); color:#fff; font-weight:800; font-size:22px; text-align:center; padding:12px;
+    border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,.5); animation:lamp 1s infinite; }
+  #fuori small { display:block; font-size:14px; font-weight:600; }
+  @keyframes lamp { 50% { opacity:.75; } }
+
+  /* Barra in basso */
+  #barra { position:fixed; left:0; right:0; bottom:0; z-index:1000; display:flex; gap:6px; align-items:stretch;
+    padding:6px 6px calc(env(safe-area-inset-bottom) + 6px); }
+  #fondo { flex:1; background:var(--pan); border-radius:12px; padding:6px 10px; display:flex; align-items:center;
+    gap:10px; min-width:0; box-shadow:0 2px 8px rgba(0,0,0,.4); }
+  #fondoCol { width:14px; height:34px; border-radius:4px; background:#8b9298; flex:none; }
+  #fondoTxt { min-width:0; }
+  #fondoNome { font-weight:700; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #fondoSub { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #vel { margin-left:auto; text-align:right; font-weight:800; font-size:26px; font-variant-numeric:tabular-nums; flex:none; }
+  #vel small { font-size:11px; color:var(--dim); font-weight:600; display:block; margin-top:-3px; }
+  .tasto { background:var(--pan); color:var(--txt); border:0; border-radius:12px; width:54px; font-size:24px;
+    box-shadow:0 2px 8px rgba(0,0,0,.4); cursor:pointer; flex:none; }
+  .tasto:active { transform:scale(.95); }
+  #segui.attivo { background:var(--acc); color:#111; }
+
+  /* Schermate sovrapposte (inizio, impostazioni) */
+  .velo { position:fixed; inset:0; z-index:2000; background:rgba(10,12,14,.94); display:flex; align-items:center;
+    justify-content:center; padding:20px; overflow:auto; }
+  .velo[hidden], #fuori[hidden] { display:none; }
+  .scheda { width:100%; max-width:440px; text-align:center; }
+  .scheda img { width:120px; height:120px; border-radius:50%; }
+  .scheda h1 { margin:10px 0 2px; font-size:26px; }
+  .scheda h2 { margin:0 0 14px; font-size:20px; }
+  .scheda p { color:var(--dim); font-size:14px; line-height:1.45; margin:8px 0; }
+  .grande { display:block; width:100%; margin:10px 0; padding:16px; font-size:19px; font-weight:700; border:0;
+    border-radius:12px; background:var(--acc); color:#111; cursor:pointer; }
+  .grande.sec { background:#2c343a; color:var(--txt); }
+  .grande.rosso { background:#5a1e18; color:#ffd8d2; }
+  .riga { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0;
+    border-bottom:1px solid #2c343a; text-align:left; font-size:16px; }
+  .riga select { font-size:16px; padding:6px; border-radius:8px; background:#2c343a; color:var(--txt); border:0; }
+  #nomeTraccia { color:var(--acc); font-weight:600; word-break:break-word; }
+  .avviso { background:#3a2a10; color:#ffd89a; border-radius:10px; padding:8px 10px; font-size:13px; text-align:left; }
+
+  /* Freccia della posizione */
+  .io { width:34px; height:34px; }
+  .io svg { width:34px; height:34px; transition:transform .4s; filter:drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+  .wpt { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:15px; background:#fff; border:2px solid #222; box-shadow:0 1px 4px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="cruscotto">
+  <div class="box" id="bFuel"><div class="et">⛽ Distributore</div><div class="val" id="vFuel">–</div><div class="sub" id="sFuel">&nbsp;</div></div>
+  <div class="box" id="bImp"><div class="et" id="eImp">⚠ Impegnativo</div><div class="val" id="vImp">–</div><div class="sub" id="sImp">&nbsp;</div></div>
+  <div class="box" id="bArr"><div class="et">🏁 Arrivo</div><div class="val" id="vArr">–</div><div class="sub" id="sArr">&nbsp;</div></div>
+</div>
+
+<div id="fuori" hidden>FUORI TRACCIA<small id="fuoriSub"></small></div>
+
+<div id="barra">
+  <div id="fondo">
+    <div id="fondoCol"></div>
+    <div id="fondoTxt"><div id="fondoNome">In attesa del GPS…</div><div id="fondoSub">&nbsp;</div></div>
+    <div id="vel">–<small>km/h</small></div>
+  </div>
+  <button class="tasto attivo" id="segui" title="Segui la mia posizione">◎</button>
+  <button class="tasto" id="menu" title="Impostazioni">☰</button>
+</div>
+
+<!-- Schermata iniziale -->
+<div class="velo" id="inizio">
+  <div class="scheda">
+    <img src="icona-192.png" alt="">
+    <h1>MarVen Navigatore</h1>
+    <p>Apri il GPX creato da MarVen Explorer (meglio quello <b>a colori</b>: così vedi il tipo di fondo).</p>
+    <div id="ultima"></div>
+    <button class="grande" id="apriBtn">📂 Apri un GPX</button>
+    <button class="grande sec" id="riprendiBtn" hidden>▶ Riprendi l'ultima traccia</button>
+    <p class="avviso">Il navigatore segue la traccia: <b>non ricalcola</b> se cambi strada, ti avvisa e basta.
+      Traccia, GPS e allarmi funzionano anche senza campo; lo sfondo della mappa solo dove l'hai già visto
+      (guardati il percorso a casa col Wi‑Fi). Rispetta sempre divieti e segnaletica sul posto.</p>
+  </div>
+</div>
+
+<!-- Impostazioni -->
+<div class="velo" id="impostazioni" hidden>
+  <div class="scheda">
+    <h2>Impostazioni</h2>
+    <p>Traccia: <span id="nomeTraccia">–</span></p>
+    <div class="riga">Allarme fuori traccia oltre
+      <select id="soglia"><option value="40">40 m</option><option value="60">60 m</option>
+        <option value="100">100 m</option><option value="200">200 m</option></select></div>
+    <div class="riga">Suono allarme
+      <select id="suono"><option value="1">Sì</option><option value="0">No</option></select></div>
+    <div class="riga">Mappa
+      <select id="sfondo"><option value="osm">Stradale</option><option value="topo">Topografica</option></select></div>
+    <button class="grande sec" id="provaBtn">🔔 Prova l'allarme</button>
+    <button class="grande sec" id="simBtn">🏍 Simula il giro (prova a casa)</button>
+    <button class="grande sec" id="vediBtn">🗺 Vedi tutto il percorso</button>
+    <button class="grande sec" id="altroBtn">📂 Apri un altro GPX</button>
+    <button class="grande" id="chiudiImp">Torna alla guida</button>
+  </div>
+</div>
+
+<input type="file" id="file" hidden>
+
+<script src="leaflet/leaflet.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- stato
+const DIFF = new Set(["Impegnativo", "Difficile", "Estremo", "Impraticabile"]);
+const ICONE = { "Distributore": "⛽", "Luogo panoramico": "👁", "Attrazione": "🏛", "Ristoro": "🍴",
+  "Acqua potabile": "💧", "Officina / ricambi moto": "🔧", "Campeggio / rifugio": "⛺", "Partenza": "🚩", "Arrivo": "🏁" };
+let T = null;            // traccia: {nome, lat[], lon[], d[], tipo[], col[], wpt[], tratti[], vPiano}
+let pos = null;          // ultima posizione aggancata {i, prog, dist}
+let fuoriN = 0, inAllarme = false, ultimoBip = 0;
+let seguo = true, watchId = null, sim = null, wake = null, audio = null;
+const imp = Object.assign({ soglia: 60, suono: 1, sfondo: "osm" }, JSON.parse(localStorage.getItem("mvn-imp") || "{}"));
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- mappa
+const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([42.5, 12.5], 7);
+const SFONDI = {
+  osm: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { maxZoom: 19, attribution: "© OpenStreetMap" }),
+  topo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    { maxZoom: 17, subdomains: "abc", attribution: "© OpenStreetMap, SRTM · © OpenTopoMap (CC-BY-SA)" })
+};
+let sfondo = SFONDI[imp.sfondo] || SFONDI.osm; sfondo.addTo(map);
+const strati = L.layerGroup().addTo(map);
+const freccia = L.divIcon({ className: "io", iconSize: [34, 34], iconAnchor: [17, 17],
+  html: '<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="#1d6fe0" stroke="#fff" stroke-width="3"/>' +
+        '<path id="punta" d="M17 6 L25 25 L17 21 L9 25 Z" fill="#fff"/></svg>' });
+const io = L.marker([0, 0], { icon: freccia, interactive: false, zIndexOffset: 1000 });
+const alone = L.circle([0, 0], { radius: 10, color: "#1d6fe0", weight: 1, fillOpacity: .12, interactive: false });
+map.on("dragstart", () => impostaSegui(false));
+
+function impostaSegui(v) {
+  seguo = v; $("segui").classList.toggle("attivo", v);
+  if (v && pos && pos.ll) map.setView(pos.ll, Math.max(map.getZoom(), 15));
+}
+
+// ---------------------------------------------------------------- geometria
+const R = 6371008.8, RAD = Math.PI / 180;
+function hav(a1, o1, a2, o2) {
+  const da = (a2 - a1) * RAD, dn = (o2 - o1) * RAD;
+  const h = Math.sin(da / 2) ** 2 + Math.cos(a1 * RAD) * Math.cos(a2 * RAD) * Math.sin(dn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+// distanza del punto dal tratto i→i+1 (proiezione piana locale, va benissimo a queste scale)
+function suTratto(lat, lon, i) {
+  const kx = 111320 * Math.cos(lat * RAD), ky = 110574;
+  const ax = (T.lon[i] - lon) * kx, ay = (T.lat[i] - lat) * ky;
+  const j = Math.min(i + 1, T.n - 1);
+  const bx = (T.lon[j] - lon) * kx, by = (T.lat[j] - lat) * ky;
+  const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+  let t = l2 ? -(ax * vx + ay * vy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+  const px = ax + t * vx, py = ay + t * vy;
+  return { d: Math.hypot(px, py), prog: T.d[i] + t * (T.d[j] - T.d[i]), i };
+}
+function cerca(lat, lon, a, b) {
+  let best = null;
+  for (let i = Math.max(0, a); i < Math.min(b, T.n - 1); i++) {
+    const r = suTratto(lat, lon, i);
+    if (!best || r.d < best.d) best = r;
+  }
+  return best || { d: Infinity, prog: 0, i: 0 };
+}
+// aggancio: prima vicino all'ultimo punto (in avanti), così negli incroci e nei giri ad anello non salta
+function aggancia(lat, lon) {
+  if (pos && pos.i != null) {
+    const r = cerca(lat, lon, pos.i - 40, pos.i + 600);
+    if (r.d < 120) return r;
+  }
+  return cerca(lat, lon, 0, T.n);
+}
+
+// ---------------------------------------------------------------- lettura GPX
+function testo(el, tag) { const x = el.getElementsByTagName(tag)[0]; return x ? x.textContent.trim() : ""; }
+function leggiGPX(txt, nomeFile) {
+  const x = new DOMParser().parseFromString(txt, "application/xml");
+  if (x.getElementsByTagName("parsererror").length) throw new Error("Il file non è un GPX valido.");
+  const lat = [], lon = [], tipo = [], col = [];
+  const aggiungi = (pts, tp, cl) => {
+    for (const p of pts) {
+      const a = +p.getAttribute("lat"), o = +p.getAttribute("lon");
+      if (!isFinite(a) || !isFinite(o)) continue;
+      const k = lat.length;
+      if (k && Math.abs(lat[k - 1] - a) < 1e-7 && Math.abs(lon[k - 1] - o) < 1e-7) { tipo[k - 1] = tp; col[k - 1] = cl; continue; }
+      lat.push(a); lon.push(o); tipo.push(tp); col.push(cl);
+    }
+  };
+  for (const t of x.getElementsByTagName("trk")) {
+    const tp = (t.getElementsByTagName("type")[0] || {}).textContent || "";
+    let cl = testo(t, "gpx_style:color") || (testo(t, "osmand:color") || "").replace("#", "");
+    aggiungi(t.getElementsByTagName("trkpt"), tp.trim(), cl ? "#" + cl : "");
+  }
+  if (!lat.length) for (const r of x.getElementsByTagName("rte")) aggiungi(r.getElementsByTagName("rtept"), "", "");
+  if (lat.length < 2) throw new Error("Nel GPX non c'è nessuna traccia.");
+  const n = lat.length, d = new Float64Array(n);
+  for (let i = 1; i < n; i++) d[i] = d[i - 1] + hav(lat[i - 1], lon[i - 1], lat[i], lon[i]);
+  T = { nome: testo(x, "name") || nomeFile || "Traccia", lat, lon, tipo, col, d, n, tot: d[n - 1], colorato: tipo.some(t => t) };
+
+  // velocità prevista dalla descrizione di MarVen Explorer ("79.3 km, circa 2h27 di guida")
+  const desc = testo(x, "desc"), m = desc.match(/([\d.]+)\s*km,\s*circa\s*(\d+)h(\d+)/);
+  T.vPiano = m ? (+m[1]) / ((+m[2]) + (+m[3]) / 60) : 40;
+
+  // tratti impegnativi o peggio (inizio/fine in metri)
+  T.tratti = [];
+  for (let i = 0; i < n; i++) {
+    if (!DIFF.has(tipo[i])) continue;
+    const a = d[i]; let j = i; while (j + 1 < n && DIFF.has(tipo[j + 1])) j++;
+    const b = d[Math.min(j + 1, n - 1)];
+    const ult = T.tratti[T.tratti.length - 1];
+    if (ult && a - ult.b < 300) { ult.b = b; ult.tipi.add(tipo[i]); } else T.tratti.push({ a, b, tipi: new Set([tipo[i]]) });
+    i = j;
+  }
+  // punti di interesse proiettati sulla traccia
+  T.wpt = [];
+  pos = null;
+  for (const w of x.getElementsByTagName("wpt")) {
+    const a = +w.getAttribute("lat"), o = +w.getAttribute("lon");
+    const tp = testo(w, "type"), nome = testo(w, "name");
+    const r = cerca(a, o, 0, n);
+    T.wpt.push({ lat: a, lon: o, tipo: tp, nome, prog: r.prog });
+  }
+  T.wpt.sort((p, q) => p.prog - q.prog);
+  disegna();
+}
+
+function disegna() {
+  strati.clearLayers();
+  const ll = i => [T.lat[i], T.lon[i]];
+  const tutti = []; for (let i = 0; i < T.n; i++) tutti.push(ll(i));
+  L.polyline(tutti, { color: "#111", weight: 11, opacity: .55, interactive: false }).addTo(strati);
+  let a = 0;
+  for (let i = 1; i <= T.n; i++) {
+    if (i < T.n && T.col[i] === T.col[a]) continue;
+    const pezzo = []; for (let k = a; k <= Math.min(i, T.n - 1); k++) pezzo.push(ll(k));
+    L.polyline(pezzo, { color: T.col[a] || "#e0389b", weight: 7, opacity: .95, interactive: false }).addTo(strati);
+    a = i;
+  }
+  for (const w of T.wpt) {
+    const ic = L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 13],
+      html: '<div class="wpt">' + (ICONE[w.tipo] || "📍") + "</div>" });
+    L.marker([w.lat, w.lon], { icon: ic }).bindPopup("<b>" + esc(w.nome) + "</b><br>" + esc(w.tipo) +
+      " · km " + km(w.prog)).addTo(strati);
+  }
+  map.fitBounds(L.latLngBounds(tutti), { padding: [30, 30] });
+  $("nomeTraccia").textContent = T.nome;
+  $("bImp").style.display = T.colorato ? "" : "none";
+  $("cruscotto").style.gridTemplateColumns = T.colorato ? "repeat(3,1fr)" : "repeat(2,1fr)";
+  if (!T.colorato) mostraFondo("Traccia senza colori", "Usa il GPX a colori per vedere il fondo", "#e0389b");
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function km(m) { m = Math.max(0, m) / 1000; return (m < 10 ? m.toFixed(1) : Math.round(m).toString()).replace(".", ","); }
+function kmHtml(m) { return km(m) + "<small>km</small>"; }
+function ora(t) { return t.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); }
+
+// ---------------------------------------------------------------- posizione
+function nuovaPosizione(lat, lon, acc, vel, rotta) {
+  if (!T) return;
+  const ll = [lat, lon];
+  io.setLatLng(ll); alone.setLatLng(ll).setRadius(acc || 10);
+  if (!map.hasLayer(io)) { io.addTo(map); alone.addTo(map); }
+  if (rotta != null && vel > 1.5) { const p = document.querySelector(".io svg"); if (p) p.style.transform = "rotate(" + rotta + "deg)"; }
+  if (seguo) map.setView(ll, map.getZoom() < 14 ? 16 : map.getZoom(), { animate: true });
+
+  const r = aggancia(lat, lon);
+  pos = { i: r.i, prog: r.prog, dist: r.d, ll };
+  const kmh = vel != null && vel >= 0 ? vel * 3.6 : null;
+  $("vel").innerHTML = (kmh == null ? "–" : Math.round(kmh)) + "<small>km/h</small>";
+
+  // fuori traccia: serve oltre la soglia e oltre l'errore del GPS, per due letture di fila
+  const fuori = r.d > imp.soglia && r.d > (acc || 0);
+  fuoriN = fuori ? fuoriN + 1 : 0;
+  if (fuoriN >= 2) {
+    $("fuori").hidden = false;
+    $("fuoriSub").textContent = "sei a " + (r.d < 1000 ? Math.round(r.d) + " m" : km(r.d) + " km") + " dalla traccia";
+    const adesso = Date.now();
+    if (!inAllarme || adesso - ultimoBip > 20000) { allarme(); ultimoBip = adesso; }
+    inAllarme = true;
+  } else if (!fuori && inAllarme) {
+    inAllarme = false; $("fuori").hidden = true; bip(880, .12); setTimeout(() => bip(1320, .15), 160);
+  }
+
+  const resta = T.tot - r.prog;
+  // arrivo + orario stimato (velocità del piano di MarVen Explorer)
+  $("vArr").innerHTML = kmHtml(resta);
+  $("sArr").textContent = resta < 80 ? "sei arrivato!" : "arrivo ~" + ora(new Date(Date.now() + resta / 1000 / T.vPiano * 3600e3));
+  // prossimo distributore davanti a me
+  const f = T.wpt.find(w => w.tipo === "Distributore" && w.prog > r.prog - 30);
+  $("vFuel").innerHTML = f ? kmHtml(f.prog - r.prog) : "–";
+  $("sFuel").textContent = f ? f.nome.replace(/^Distributore:?\s*/i, "") : (T.wpt.some(w => w.tipo === "Distributore") ? "nessuno più avanti" : "non nel GPX");
+  // prossimo tratto impegnativo (o quello in cui sono)
+  const dentro = T.tratti.find(t => r.prog >= t.a && r.prog <= t.b);
+  const pross = T.tratti.find(t => t.a > r.prog);
+  $("bImp").classList.toggle("dentro", !!dentro);
+  if (dentro) {
+    $("eImp").textContent = "⚠ Ci sei dentro"; $("vImp").innerHTML = kmHtml(dentro.b - r.prog);
+    $("sImp").textContent = "alla fine del tratto";
+  } else {
+    $("eImp").textContent = "⚠ " + (pross ? [...pross.tipi].join("/") : "Impegnativo");
+    $("vImp").innerHTML = pross ? kmHtml(pross.a - r.prog) : "–";
+    $("sImp").textContent = pross ? "lungo " + km(pross.b - pross.a) + " km" : "nessuno più avanti";
+  }
+  // fondo attuale
+  if (T.colorato) {
+    const tp = T.tipo[r.i] || "–";
+    let j = r.i; while (j + 1 < T.n && T.tipo[j + 1] === tp) j++;
+    mostraFondo(tp, "per " + km(T.d[j] + (j + 1 < T.n ? T.d[j + 1] - T.d[j] : 0) - r.prog) + " km · fatti " + km(r.prog) + " di " + km(T.tot),
+      T.col[r.i]);
+  } else $("fondoSub").textContent = "fatti " + km(r.prog) + " di " + km(T.tot) + " km";
+}
+function mostraFondo(nome, sub, col) { $("fondoNome").textContent = nome; $("fondoSub").textContent = sub; $("fondoCol").style.background = col || "#8b9298"; }
+
+function avviaGPS() {
+  if (watchId != null || sim) return;
+  if (!navigator.geolocation) { mostraFondo("GPS non disponibile", "questo browser non dà la posizione", "#e03a2a"); return; }
+  watchId = navigator.geolocation.watchPosition(
+    p => nuovaPosizione(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.coords.speed, p.coords.heading),
+    e => mostraFondo("GPS: " + (e.code === 1 ? "permesso negato" : "segnale assente"),
+      e.code === 1 ? "consenti la posizione al sito nelle impostazioni del browser" : "riprovo da solo…", "#e03a2a"),
+    { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+}
+
+// ---------------------------------------------------------------- simulazione (prova a casa)
+function simula() {
+  if (sim) { clearInterval(sim); sim = null; $("simBtn").textContent = "🏍 Simula il giro (prova a casa)"; avviaGPS(); return; }
+  if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  $("simBtn").textContent = "⏹ Ferma la simulazione";
+  let prog = pos ? pos.prog : 0, i = 0, giro = 0;
+  const passo = 250;                                   // 250 m al secondo = giro accelerato ~15x
+  sim = setInterval(() => {
+    prog += passo; giro++;
+    if (prog >= T.tot) { prog = T.tot; clearInterval(sim); sim = null; $("simBtn").textContent = "🏍 Simula il giro (prova a casa)"; }
+    while (i + 1 < T.n - 1 && T.d[i + 1] < prog) i++;
+    const t = (prog - T.d[i]) / ((T.d[i + 1] - T.d[i]) || 1);
+    let a = T.lat[i] + t * (T.lat[i + 1] - T.lat[i]), o = T.lon[i] + t * (T.lon[i + 1] - T.lon[i]);
+    const rotta = Math.atan2((T.lon[i + 1] - T.lon[i]) * Math.cos(a * RAD), T.lat[i + 1] - T.lat[i]) / RAD;
+    // tra il 20° e il 26° secondo esce di 150 m, per farti sentire l'allarme
+    if (giro >= 20 && giro <= 26) a += 150 / 110574;
+    nuovaPosizione(a, o, 8, 15, rotta);
+  }, 1000);
+  chiudi("impostazioni"); impostaSegui(true);
+}
+
+// ---------------------------------------------------------------- suono, vibrazione, schermo acceso
+function sbloccaAudio() {
+  try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {}
+}
+function bip(f, dur) {
+  if (!audio || !+imp.suono) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = "square"; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5, t + .02);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.start(t); o.stop(t + dur + .05);
+}
+function allarme() {
+  for (let k = 0; k < 3; k++) setTimeout(() => bip(k % 2 ? 660 : 990, .25), k * 300);
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
+}
+async function schermoAcceso() {
+  try { if ("wakeLock" in navigator && document.visibilityState === "visible") wake = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && T) schermoAcceso(); });
+
+// ---------------------------------------------------------------- avvio e pulsanti
+function parti() {
+  chiudi("inizio"); sbloccaAudio(); schermoAcceso(); avviaGPS(); impostaSegui(true);
+}
+function chiudi(id) { $(id).hidden = true; }
+function apriFile() { sbloccaAudio(); $("file").value = ""; $("file").click(); }
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const txt = await f.text();
+    leggiGPX(txt, f.name.replace(/\.gpx$/i, ""));
+    try { localStorage.setItem("mvn-gpx", txt); localStorage.setItem("mvn-nome", f.name); } catch (er) {
+      alert("Traccia aperta, ma è troppo grande per essere ricordata: la prossima volta riaprila dal file.");
+    }
+    chiudi("impostazioni"); parti();
+  } catch (er) { alert(er.message); }
+};
+$("apriBtn").onclick = apriFile;
+$("altroBtn").onclick = apriFile;
+$("riprendiBtn").onclick = () => { try { leggiGPX(localStorage.getItem("mvn-gpx"), localStorage.getItem("mvn-nome")); parti(); } catch (e) { alert(e.message); } };
+$("segui").onclick = () => impostaSegui(!seguo);
+$("menu").onclick = () => { sbloccaAudio(); $("impostazioni").hidden = false; };
+$("chiudiImp").onclick = () => chiudi("impostazioni");
+$("provaBtn").onclick = () => { sbloccaAudio(); allarme(); };
+$("simBtn").onclick = () => { if (T) simula(); };
+$("vediBtn").onclick = () => { if (!T) return; impostaSegui(false); chiudi("impostazioni");
+  map.fitBounds(L.latLngBounds(T.lat.map((a, i) => [a, T.lon[i]])), { padding: [30, 30] }); };
+for (const k of ["soglia", "suono", "sfondo"]) {
+  $(k).value = imp[k];
+  $(k).onchange = () => {
+    imp[k] = $(k).value; localStorage.setItem("mvn-imp", JSON.stringify(imp));
+    if (k === "sfondo") { map.removeLayer(sfondo); sfondo = SFONDI[imp.sfondo]; sfondo.addTo(map); }
+  };
+}
+imp.soglia = +imp.soglia;
+$("soglia").addEventListener("change", () => imp.soglia = +imp.soglia);
+
+if (localStorage.getItem("mvn-gpx")) {
+  $("riprendiBtn").hidden = false;
+  $("ultima").innerHTML = '<p>Ultima traccia: <b>' + esc(localStorage.getItem("mvn-nome") || "") + "</b></p>";
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

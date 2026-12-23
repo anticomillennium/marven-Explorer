@@ -1,0 +1,14 @@
+{
+  "name": "MarVen Navigatore",
+  "short_name": "MarVen Nav",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14181c",
+  "theme_color": "#14181c",
+  "icons": [
+    {"src": "icona-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
